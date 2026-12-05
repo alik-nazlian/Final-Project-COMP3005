@@ -66,4 +66,3 @@ CREATE TABLE equipment (
                     CHECK (status IN ('Working', 'Needs Repair', 'Out of Service')),
     last_maintained DATE
 );
-e
