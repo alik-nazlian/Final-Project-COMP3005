@@ -1,12 +1,6 @@
-"""
-Admin menu for the Health and Fitness Club Management System.
-
-Run on its own:   python admin_menu.py
-Or from the main program:   import admin_menu; admin_menu.run(conn)
-
-Connection settings come from environment variables (defaults in brackets):
-DB_HOST [localhost], DB_PORT [5432], DB_NAME [postgres], DB_USER [postgres], DB_PASSWORD.
-"""
+# admin menu: billing, rooms and classes, equipment
+# run it on its own with python admin_menu.py, main.py also calls run(conn)
+# connection comes from DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASSWORD
 import os
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -17,9 +11,9 @@ import admin
 from admin import AdminError
 
 
-# ------------------------------------------------------------ input helpers
+# input helpers
 def ask(prompt):
-    """Read a line. Ending the input (Ctrl+D) leaves the menu cleanly."""
+    # ctrl+d just leaves the menu
     try:
         return input(prompt).strip()
     except EOFError:
@@ -66,18 +60,19 @@ def ask_time(prompt):
             print("  Use the format HH:MM, for example 14:30.")
 
 
-def show_result(action):
-    """Run an admin action and print either its result or the reason it failed."""
+def show_result(conn, action):
+    # runs the action, prints why it failed if it does
     try:
         return action()
     except AdminError as e:
         print("  Failed: %s" % e)
     except psycopg2.Error as e:
+        conn.rollback()  # otherwise the next command fails too
         print("  Database error: %s" % str(e).splitlines()[0])
     return None
 
 
-# ----------------------------------------------------------------- billing
+# billing
 def print_bill(bill):
     state = "PAID by %s on %s" % (bill["method"], bill["payment_date"]) if bill["paid"] else "UNPAID"
     print("  Bill %d | member %d | %s" % (bill["bill_id"], bill["member_id"], state))
@@ -97,26 +92,26 @@ def billing_menu(conn):
         choice = ask("Choose: ")
         if choice == "1":
             member_id = ask_int("Member ID: ")
-            bill_id = show_result(lambda: admin.create_bill(conn, member_id))
+            bill_id = show_result(conn, lambda: admin.create_bill(conn, member_id))
             if bill_id:
                 print("  Created bill %d." % bill_id)
         elif choice == "2":
             bill_id = ask_int("Bill ID: ")
             name = ask_text("Item name: ")
             price = ask_price("Price: ")
-            item_id = show_result(lambda: admin.add_cart_item(conn, bill_id, name, price))
+            item_id = show_result(conn, lambda: admin.add_cart_item(conn, bill_id, name, price))
             if item_id:
                 print("  Added item %d to bill %d." % (item_id, bill_id))
         elif choice == "3":
             bill_id = ask_int("Bill ID: ")
-            bill = show_result(lambda: admin.get_bill(conn, bill_id))
+            bill = show_result(conn, lambda: admin.get_bill(conn, bill_id))
             if bill:
                 print_bill(bill)
         elif choice == "4":
             bill_id = ask_int("Bill ID: ")
             admin_id = ask_int("Your admin ID: ")
             method = ask("Method (CARD, DEBIT or CASH): ").upper()
-            if show_result(lambda: (admin.pay_bill(conn, bill_id, admin_id, method), True)[1]):
+            if show_result(conn, lambda: (admin.pay_bill(conn, bill_id, admin_id, method), True)[1]):
                 print("  Bill %d is now paid." % bill_id)
         elif choice == "0":
             return
@@ -124,7 +119,7 @@ def billing_menu(conn):
             print("  Not an option.")
 
 
-# ------------------------------------------------------- rooms and classes
+# rooms and classes
 def classes_menu(conn):
     while True:
         print("\n--- Rooms and classes ---")
@@ -143,7 +138,7 @@ def classes_menu(conn):
             end = ask_time("End time")
             capacity = ask_int("Capacity: ")
             price = ask_price("Price: ")
-            class_id = show_result(lambda: admin.create_class(
+            class_id = show_result(conn, lambda: admin.create_class(
                 conn, trainer_id, room_id, name, date, start, end, capacity, price))
             if class_id:
                 print("  Created class %d." % class_id)
@@ -152,17 +147,17 @@ def classes_menu(conn):
             date = ask_date("New date")
             start = ask_time("New start time")
             end = ask_time("New end time")
-            if show_result(lambda: (admin.reschedule_class(conn, class_id, date, start, end), True)[1]):
+            if show_result(conn, lambda: (admin.reschedule_class(conn, class_id, date, start, end), True)[1]):
                 print("  Class %d rescheduled." % class_id)
         elif choice == "3":
             class_id = ask_int("Class ID: ")
-            if show_result(lambda: (admin.cancel_class(conn, class_id), True)[1]):
+            if show_result(conn, lambda: (admin.cancel_class(conn, class_id), True)[1]):
                 print("  Class %d cancelled. Its room is free again." % class_id)
         elif choice == "4":
             kind = ask("Is it a class or a session? ").lower()
             item_id = ask_int("Class ID or session ID: ")
             room_id = ask_int("Room ID: ")
-            if show_result(lambda: (admin.assign_room(conn, kind, item_id, room_id), True)[1]):
+            if show_result(conn, lambda: (admin.assign_room(conn, kind, item_id, room_id), True)[1]):
                 print("  Room %d assigned." % room_id)
         elif choice == "0":
             return
@@ -170,7 +165,7 @@ def classes_menu(conn):
             print("  Not an option.")
 
 
-# --------------------------------------------------------------- equipment
+# equipment
 def print_equipment(rows):
     if not rows:
         print("  No equipment found.")
@@ -195,7 +190,7 @@ def equipment_menu(conn):
             print_equipment(admin.list_equipment(conn, ask_int("Room ID: ")))
         elif choice == "3":
             equipment_id = ask_int("Equipment ID: ")
-            if show_result(lambda: (admin.report_equipment_issue(conn, equipment_id), True)[1]):
+            if show_result(conn, lambda: (admin.report_equipment_issue(conn, equipment_id), True)[1]):
                 print("  Equipment %d marked as needs repair." % equipment_id)
         elif choice == "4":
             equipment_id = ask_int("Equipment ID: ")
@@ -203,7 +198,7 @@ def equipment_menu(conn):
             status = {"1": "Working", "2": "Needs Repair", "3": "Out of Service"}.get(ask("  Choose: "))
             if status is None:
                 print("  Not an option.")
-            elif show_result(lambda: (admin.update_equipment_status(conn, equipment_id, status), True)[1]):
+            elif show_result(conn, lambda: (admin.update_equipment_status(conn, equipment_id, status), True)[1]):
                 print("  Equipment %d is now: %s." % (equipment_id, status))
         elif choice == "0":
             return
@@ -211,9 +206,8 @@ def equipment_menu(conn):
             print("  Not an option.")
 
 
-# -------------------------------------------------------------- entry point
+# main admin menu
 def run(conn):
-    """Main admin menu loop."""
     try:
         while True:
             print("\n=== Admin menu ===")
