@@ -1,8 +1,5 @@
-"""
-Health and Fitness Club Management System.
-Run with:  python main.py
-Connection settings come from DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASSWORD.
-"""
+# health and fitness club, run with python main.py
+# connection comes from DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASSWORD
 import os
 
 import psycopg2
