@@ -1,32 +1,16 @@
-"""
-Admin operations for the Health and Fitness Club Management System.
-
-Written against the group ER (Admin, Checkout, Cart, Equipment, and the teammates'
-Room, Classes and Personal tables).
-
-Operations
-  Billing and Payment : create_bill, add_cart_item, pay_bill, get_bill
-  Room Booking        : assign_room (for a class or a PT session, blocks double-booking)
-  Class Management    : create_class, reschedule_class, cancel_class
-  Equipment           : list_equipment, report_equipment_issue, update_equipment_status
-
-Every function takes a psycopg2 connection. Business-rule failures raise AdminError
-with a readable message, so the menu can show a clean failure case.
-
-Matches the teammates' tables: start_time and end_time are TIME, class_date and
-session_date are DATE, and status is a text column. Cancelled classes and sessions
-do not hold a room.
-"""
+# admin stuff: billing, room booking, class management, equipment
+# every function takes the db connection and raises AdminError with a readable
+# message when a rule is broken, so the menu can just print it
 from psycopg2 import errors
 
 
 class AdminError(Exception):
-    """A business-rule or validation failure that should be shown to the admin."""
+    pass
 
 
-# ---------------------------------------------------------------- Billing
+# billing
 def create_bill(conn, member_id):
-    """Open a new, unpaid bill for a member and return its bill_id."""
+    # new unpaid bill, returns the bill_id
     try:
         with conn.cursor() as cur:
             cur.execute("INSERT INTO checkout (member_id) VALUES (%s) RETURNING bill_id;", (member_id,))
@@ -39,7 +23,7 @@ def create_bill(conn, member_id):
 
 
 def add_cart_item(conn, bill_id, name, price):
-    """Add a charge to an unpaid bill. The trigger refuses changes to a paid bill."""
+    # the trigger blocks this if the bill is already paid
     try:
         with conn.cursor() as cur:
             cur.execute("INSERT INTO cart (bill_id, name, price) VALUES (%s, %s, %s) RETURNING item_id;",
@@ -53,13 +37,13 @@ def add_cart_item(conn, bill_id, name, price):
     except errors.CheckViolation:
         conn.rollback()
         raise AdminError("The price cannot be negative.")
-    except errors.RaiseException as e:      # raised by the cart trigger
+    except errors.RaiseException as e:  # from the cart trigger
         conn.rollback()
         raise AdminError(str(e).splitlines()[0])
 
 
 def get_bill(conn, bill_id):
-    """Return the bill summary and its items, or raise if the bill does not exist."""
+    # bill info from the view plus its items
     with conn.cursor() as cur:
         cur.execute("SELECT bill_id, member_id, paid, method, payment_date, item_count, total "
                     "FROM bill_summary WHERE bill_id = %s;", (bill_id,))
@@ -75,7 +59,7 @@ def get_bill(conn, bill_id):
 
 
 def pay_bill(conn, bill_id, admin_id, method):
-    """Simulate a payment: mark the bill paid, record the method, date and approving admin."""
+    # no real payment, just marks the bill paid with the method, date and admin
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT paid FROM checkout WHERE bill_id = %s FOR UPDATE;", (bill_id,))
@@ -101,9 +85,9 @@ def pay_bill(conn, bill_id, admin_id, method):
         raise
 
 
-# ------------------------------------------------------------ Room booking
+# room booking
 def _room_is_free(cur, room_id, date, start, end, skip_class=None, skip_session=None):
-    """True if no active class or PT session uses this room during the given time."""
+    # true if no class or PT session (that isn't cancelled) is using the room then
     cur.execute(
         "SELECT EXISTS (SELECT 1 FROM classes WHERE room_id = %s AND class_date = %s "
         "               AND status <> 'Cancelled' "
@@ -116,7 +100,7 @@ def _room_is_free(cur, room_id, date, start, end, skip_class=None, skip_session=
 
 
 def _lock_room(cur, room_id):
-    """Lock the room row so two admins cannot book the same slot at the same moment."""
+    # lock the room row so two admins can't book the same slot at once
     cur.execute("SELECT capacity FROM room WHERE room_id = %s FOR UPDATE;", (room_id,))
     row = cur.fetchone()
     if row is None:
@@ -124,8 +108,28 @@ def _lock_room(cur, room_id):
     return row[0]
 
 
+def _trainer_problem(cur, trainer_id, date, start, end, skip_class=None):
+    # returns a message if the trainer isn't available or is already booked, otherwise None
+    cur.execute("SELECT EXISTS (SELECT 1 FROM availability WHERE trainer_id = %s "
+                "AND weekday = TO_CHAR(%s::date, 'FMDay') AND start_time <= %s AND end_time >= %s);",
+                (trainer_id, date, start, end))
+    if not cur.fetchone()[0]:
+        return "That trainer is not available at that time."
+    cur.execute(
+        "SELECT EXISTS (SELECT 1 FROM classes WHERE trainer_id = %s AND class_date = %s "
+        "               AND status IN ('Scheduled', 'Rescheduled') "
+        "               AND start_time < %s AND end_time > %s AND class_id IS DISTINCT FROM %s) "
+        "    OR EXISTS (SELECT 1 FROM personal WHERE trainer_id = %s AND session_date = %s "
+        "               AND status IN ('Scheduled', 'Rescheduled') "
+        "               AND start_time < %s AND end_time > %s);",
+        (trainer_id, date, end, start, skip_class, trainer_id, date, end, start))
+    if cur.fetchone()[0]:
+        return "That trainer is already booked at that time."
+    return None
+
+
 def assign_room(conn, kind, item_id, room_id):
-    """Assign a room to a class (kind='class') or a PT session (kind='session')."""
+    # kind is 'class' or 'session'
     if kind not in ("class", "session"):
         raise AdminError("Kind must be 'class' or 'session'.")
     try:
@@ -159,14 +163,17 @@ def assign_room(conn, kind, item_id, room_id):
                     raise AdminError("That room is already booked during this time.")
                 cur.execute("UPDATE personal SET room_id = %s WHERE session_id = %s;", (room_id, item_id))
         conn.commit()
+    except errors.RaiseException as e:  # nabil's PT booking trigger
+        conn.rollback()
+        raise AdminError(str(e).splitlines()[0])
     except AdminError:
         conn.rollback()
         raise
 
 
-# -------------------------------------------------------- Class management
+# class management
 def create_class(conn, trainer_id, room_id, class_name, date, start, end, capacity, price):
-    """Create a class. The room must have enough capacity and be free at that time."""
+    # room has to fit the class and be free, trainer has to be available and not booked
     if end <= start:
         raise AdminError("End time must be after start time.")
     if capacity <= 1:
@@ -179,6 +186,9 @@ def create_class(conn, trainer_id, room_id, class_name, date, start, end, capaci
                                  % (capacity, room_capacity))
             if not _room_is_free(cur, room_id, date, start, end):
                 raise AdminError("That room is already booked during this time.")
+            problem = _trainer_problem(cur, trainer_id, date, start, end)
+            if problem:
+                raise AdminError(problem)
             cur.execute("INSERT INTO classes (trainer_id, room_id, class_name, start_time, end_time, "
                         "class_date, capacity, price) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
                         "RETURNING class_id;",
@@ -201,21 +211,25 @@ def create_class(conn, trainer_id, room_id, class_name, date, start, end, capaci
 
 
 def reschedule_class(conn, class_id, date, start, end):
-    """Move a class to a new date and time, as long as its room is free then. Sets status to Rescheduled."""
+    # moves the class and sets the status to Rescheduled, room and trainer still have to be free
     if end <= start:
         raise AdminError("End time must be after start time.")
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT room_id, status FROM classes WHERE class_id = %s FOR UPDATE;", (class_id,))
+            cur.execute("SELECT room_id, status, trainer_id FROM classes WHERE class_id = %s FOR UPDATE;",
+                        (class_id,))
             row = cur.fetchone()
             if row is None:
                 raise AdminError("No class with that ID.")
-            room_id, status = row
+            room_id, status, trainer_id = row
             if status in ("Cancelled", "Completed"):
                 raise AdminError("A %s class cannot be rescheduled." % status.lower())
             _lock_room(cur, room_id)
             if not _room_is_free(cur, room_id, date, start, end, skip_class=class_id):
                 raise AdminError("That room is already booked during this time.")
+            problem = _trainer_problem(cur, trainer_id, date, start, end, skip_class=class_id)
+            if problem:
+                raise AdminError(problem)
             cur.execute("UPDATE classes SET class_date = %s, start_time = %s, end_time = %s, "
                         "status = 'Rescheduled' WHERE class_id = %s;", (date, start, end, class_id))
         conn.commit()
@@ -225,7 +239,7 @@ def reschedule_class(conn, class_id, date, start, end):
 
 
 def cancel_class(conn, class_id):
-    """Cancel a class. It no longer holds its room, so the slot can be booked again."""
+    # cancelled classes don't hold the room anymore so the slot can be booked again
     with conn.cursor() as cur:
         cur.execute("SELECT status FROM classes WHERE class_id = %s FOR UPDATE;", (class_id,))
         row = cur.fetchone()
@@ -239,9 +253,9 @@ def cancel_class(conn, class_id):
     conn.commit()
 
 
-# --------------------------------------------------------------- Equipment
+# equipment
 def list_equipment(conn, room_id=None):
-    """Return equipment rows, optionally for one room."""
+    # all equipment, or just one room's
     with conn.cursor() as cur:
         if room_id is None:
             cur.execute("SELECT equipment_id, room_id, name, status, last_maintained "
@@ -253,12 +267,12 @@ def list_equipment(conn, room_id=None):
 
 
 def report_equipment_issue(conn, equipment_id):
-    """Flag a piece of equipment as needing repair."""
+    # flags it as needs repair
     return update_equipment_status(conn, equipment_id, "Needs Repair")
 
 
 def update_equipment_status(conn, equipment_id, status):
-    """Set the status. Marking it Working also records today as the last maintenance date."""
+    # setting it back to Working also updates last_maintained to today
     if status not in ("Working", "Needs Repair", "Out of Service"):
         raise AdminError("Status must be Working, Needs Repair or Out of Service.")
     with conn.cursor() as cur:
