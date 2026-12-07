@@ -38,14 +38,13 @@ INSERT INTO Health (member_id, weight, height, heart_rate, body_fat, recorded_at
 
 
 -- PART B
--- past classes, class ids might need changing depending on the trainer's data
+-- class 4 (Nov 26) already happened, the rest are upcoming
 
 INSERT INTO Register (member_id, class_id, status) VALUES
-(1, 6, 'Attended'),
-(2, 6, 'Attended'),
-(3, 6, 'No Show'),
-(1, 2, 'Attended'),
-(4, 2, 'Attended'),
+(1, 4, 'Attended'),
+(2, 4, 'Attended'),
+(3, 4, 'No Show'),
+(4, 4, 'Attended'),
 (1, 1, 'Registered'),
-(5, 5, 'Registered'),
-(2, 7, 'Registered');
+(5, 3, 'Registered'),
+(2, 5, 'Registered');
