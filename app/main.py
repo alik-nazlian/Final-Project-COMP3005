@@ -39,7 +39,7 @@ def main():
     conn = connect()
     try:
         while True:
-            print("\n=== Health and Fitness Club ===")
+            print("\n + + Health and Fitness Club + + ")
             print("1. Member")
             print("2. Trainer")
             print("3. Admin")
