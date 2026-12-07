@@ -264,7 +264,7 @@ def member_home(conn, member_id):
 def run(conn):
     try:
         while True:
-            print("\n=== Member ===")
+            print("\n + + Member + + ")
             print("1. Register as a new member")
             print("2. Log in with member ID")
             print("0. Exit")
