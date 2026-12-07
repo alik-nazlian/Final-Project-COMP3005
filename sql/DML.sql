@@ -36,19 +36,6 @@ INSERT INTO Health (member_id, weight, height, heart_rate, body_fat, recorded_at
 (4, 70.00, 160.00, 70, 29.00, '2026-11-12 12:00'),
 (5, 74.00, 175.00, 66, 20.00, '2026-11-15 16:00');
 
-
--- PART B
--- class 4 (Nov 26) already happened, the rest are upcoming
-
-INSERT INTO Register (member_id, class_id, status) VALUES
-(1, 4, 'Attended'),
-(2, 4, 'Attended'),
-(3, 4, 'No Show'),
-(4, 4, 'Attended'),
-(1, 1, 'Registered'),
-(5, 3, 'Registered'),
-(2, 5, 'Registered');
-
 -- Trainer sample data 
 INSERT INTO Trainer (first_name, last_name, email) VALUES
 ('Lena', 'Hija', 'lena.hija@trainer.com'),
@@ -83,6 +70,18 @@ INSERT INTO Personal (member_id, trainer_id, room_id, session_name, start_time, 
 (3, 1, 5, 'One-On-One Pilates', '15:00', '16:00', '2026-12-13', 75.00, 'Cancelled'),
 (4, 3, 5, 'Marathon Run', '09:00', '12:00', '2026-12-26', 110.00, 'Scheduled'),
 (5, 2, 3, 'Glute Workout', '16:00', '17:00', '2026-11-30', 50.00, 'Completed');
+
+-- PART B
+-- class 4 (Nov 26) already happened, the rest are upcoming
+
+INSERT INTO Register (member_id, class_id, status) VALUES
+(1, 6, 'Attended'),
+(2, 6, 'Attended'),
+(3, 6, 'No Show'),
+(4, 6, 'Attended'),
+(1, 1, 'Registered'),
+(5, 3, 'Registered'),
+(2, 5, 'Registered');
 
 -- admin sample data, needs members 1, 2 and 3 to exist
 INSERT INTO admin (first_name, last_name, email) VALUES
