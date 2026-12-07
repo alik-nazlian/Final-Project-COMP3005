@@ -1,308 +1,250 @@
-# member menu, run with: python member_menu.py
-# or from main: member_menu.run(conn)
+# member stuff: registration, profile/goals, health, dashboard, PT booking, classes
+# the booking + class rules are checked by the triggers in member_ddl.sql
 
-import os
-from datetime import datetime
-from decimal import Decimal, InvalidOperation
-
-import psycopg2
-
-import member
-from member import MemberError
+from psycopg2 import errors
 
 
-# input helpers
-def ask(prompt):
-    # ctrl+d just exits instead of crashing
-    try:
-        return input(prompt).strip()
-    except EOFError:
-        raise KeyboardInterrupt
+class MemberError(Exception):
+    pass
 
 
-def ask_int(prompt):
-    while True:
-        try:
-            return int(ask(prompt))
-        except ValueError:
-            print("  Please enter a whole number.")
-
-
-def ask_text(prompt):
-    while True:
-        value = ask(prompt)
-        if value:
-            return value
-        print("  This cannot be empty.")
-
-
-def ask_number(prompt, optional=False):
-    # blank = None if optional
-    while True:
-        value = ask(prompt)
-        if optional and not value:
-            return None
-        try:
-            return Decimal(value)
-        except InvalidOperation:
-            print("  Please enter a number like 72.5.")
-
-
-def ask_date(prompt):
-    while True:
-        try:
-            return datetime.strptime(ask(prompt + " (YYYY-MM-DD): "), "%Y-%m-%d").date()
-        except ValueError:
-            print("  Use the format YYYY-MM-DD, for example 2026-12-01.")
-
-
-def ask_time(prompt):
-    while True:
-        try:
-            return datetime.strptime(ask(prompt + " (HH:MM, 24 hour): "), "%H:%M").time()
-        except ValueError:
-            print("  Use the format HH:MM, for example 14:30.")
-
-
-def show_result(action):
-    try:
-        return action()
-    except MemberError as e:
-        print("  Failed: %s" % e)
-    except psycopg2.Error as e:
-        print("  Database error: %s" % str(e).splitlines()[0])
-    return None
-
-
-def fmt(value):
-    return "-" if value is None else str(value)
+def _trigger_message(e):
+    return str(e).splitlines()[0]
 
 
 # registration
-def register(conn):
-    print("\n--- Register ---")
-    first = ask_text("First name: ")
-    last = ask_text("Last name: ")
-    email = ask_text("Email: ")
-    phone = ask("Phone (optional): ") or None
-    gender = ask("Gender (Male, Female or Other, optional): ").capitalize() or None
-    dob = ask_date("Date of birth")
-    member_id = show_result(lambda: member.register_member(conn, first, last, email, phone, gender, dob))
-    if member_id:
-        print("  Welcome %s! Your member ID is %d." % (first, member_id))
-    return member_id
+def register_member(conn, first_name, last_name, email, phone, gender, date_of_birth):
+    try:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO members (first_name, last_name, email, phone, gender, date_of_birth) "
+                        "VALUES (%s, %s, %s, %s, %s, %s) RETURNING member_id;",
+                        (first_name, last_name, email, phone, gender, date_of_birth))
+            member_id = cur.fetchone()[0]
+        conn.commit()
+        return member_id
+    except errors.UniqueViolation:
+        conn.rollback()
+        raise MemberError("That email is already registered.")
+    except errors.CheckViolation:
+        conn.rollback()
+        raise MemberError("Check the email format and gender (Male, Female or Other).")
+
+
+def member_exists(conn, member_id):
+    with conn.cursor() as cur:
+        cur.execute("SELECT first_name FROM members WHERE member_id = %s;", (member_id,))
+        row = cur.fetchone()
+    return row[0] if row else None
+
+
+# profile management
+def update_profile(conn, member_id, email, phone):
+    # None = keep whatever they had before
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE members SET email = COALESCE(%s, email), phone = COALESCE(%s, phone) "
+                        "WHERE member_id = %s;", (email, phone, member_id))
+            if cur.rowcount == 0:
+                raise MemberError("No member with that ID.")
+        conn.commit()
+    except errors.UniqueViolation:
+        conn.rollback()
+        raise MemberError("That email is already used by another member.")
+    except errors.CheckViolation:
+        conn.rollback()
+        raise MemberError("That email is not a valid format.")
+    except MemberError:
+        conn.rollback()
+        raise
+
+
+def set_goal(conn, member_id, target_weight, target_body_fat):
+    # only one active goal at a time, so the old one gets abandoned
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE goals SET status = 'Abandoned' WHERE member_id = %s AND status = 'Active';",
+                        (member_id,))
+            cur.execute("INSERT INTO goals (member_id, target_weight, target_body_fat) "
+                        "VALUES (%s, %s, %s) RETURNING goal_id;", (member_id, target_weight, target_body_fat))
+            goal_id = cur.fetchone()[0]
+        conn.commit()
+        return goal_id
+    except errors.ForeignKeyViolation:
+        conn.rollback()
+        raise MemberError("No member with that ID.")
+    except errors.CheckViolation:
+        conn.rollback()
+        raise MemberError("Give at least one target. Weight must be above 0 and body fat between 1 and 70.")
+
+
+def complete_goal(conn, member_id):
+    with conn.cursor() as cur:
+        cur.execute("UPDATE goals SET status = 'Achieved' WHERE member_id = %s AND status = 'Active';",
+                    (member_id,))
+        if cur.rowcount == 0:
+            conn.rollback()
+            raise MemberError("You have no active goal.")
+    conn.commit()
+
+
+# health history
+def log_health(conn, member_id, weight, height, heart_rate, body_fat):
+    # always a new row, never overwrite old ones
+    if weight is None and height is None and heart_rate is None and body_fat is None:
+        raise MemberError("Enter at least one measurement.")
+    try:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO health (member_id, weight, height, heart_rate, body_fat) "
+                        "VALUES (%s, %s, %s, %s, %s) RETURNING metric_id;",
+                        (member_id, weight, height, heart_rate, body_fat))
+            metric_id = cur.fetchone()[0]
+        conn.commit()
+        return metric_id
+    except errors.ForeignKeyViolation:
+        conn.rollback()
+        raise MemberError("No member with that ID.")
+    except errors.CheckViolation:
+        conn.rollback()
+        raise MemberError("A value is out of range (heart rate 30-250, body fat 1-70, weight and height above 0).")
+    except errors.NumericValueOutOfRange:
+        conn.rollback()
+        raise MemberError("A value is too large.")
+
+
+def get_health_history(conn, member_id):
+    with conn.cursor() as cur:
+        cur.execute("SELECT recorded_at, weight, height, heart_rate, body_fat FROM health "
+                    "WHERE member_id = %s ORDER BY recorded_at;", (member_id,))
+        return cur.fetchall()
 
 
 # dashboard
-def show_dashboard(conn, member_id):
-    d = show_result(lambda: member.get_dashboard(conn, member_id))
-    if not d:
-        return
-    print("\n--- Dashboard: %s %s ---" % (d["first_name"], d["last_name"]))
-    print("  Latest stats (%s)" % fmt(d["last_recorded"]))
-    print("    Weight %s | Height %s | Heart rate %s | Body fat %s"
-          % (fmt(d["weight"]), fmt(d["height"]), fmt(d["heart_rate"]), fmt(d["body_fat"])))
-    print("  Active goal: weight %s | body fat %s" % (fmt(d["target_weight"]), fmt(d["target_body_fat"])))
-    print("  Classes attended: %d" % d["past_classes"])
-    print("  Upcoming sessions: %d" % d["upcoming_count"])
-    for kind, item_id, name, date, start, end, room in d["upcoming"]:
-        print("    %-10s #%-3d %-20s %s %s-%s  room %d" % (kind, item_id, name, date, start, end, room))
+def get_dashboard(conn, member_id):
+    with conn.cursor() as cur:
+        cur.execute("SELECT first_name, last_name, weight, height, heart_rate, body_fat, last_recorded, "
+                    "target_weight, target_body_fat, past_classes, upcoming_sessions "
+                    "FROM member_dashboard WHERE member_id = %s;", (member_id,))
+        row = cur.fetchone()
+        if row is None:
+            raise MemberError("No member with that ID.")
+        cur.execute("SELECT 'PT session', p.session_id, p.session_name, p.session_date, p.start_time, "
+                    "       p.end_time, p.room_id "
+                    "FROM personal p WHERE p.member_id = %s AND p.session_date >= CURRENT_DATE "
+                    "  AND p.status IN ('Scheduled', 'Rescheduled') "
+                    "UNION ALL "
+                    "SELECT 'Class', c.class_id, c.class_name, c.class_date, c.start_time, c.end_time, c.room_id "
+                    "FROM register r JOIN classes c ON c.class_id = r.class_id "
+                    "WHERE r.member_id = %s AND r.status = 'Registered' AND c.class_date >= CURRENT_DATE "
+                    "  AND c.status IN ('Scheduled', 'Rescheduled') "
+                    "ORDER BY 4, 5;", (member_id, member_id))
+        upcoming = cur.fetchall()
+    keys = ("first_name", "last_name", "weight", "height", "heart_rate", "body_fat", "last_recorded",
+            "target_weight", "target_body_fat", "past_classes", "upcoming_count")
+    dash = dict(zip(keys, row))
+    dash["upcoming"] = upcoming
+    return dash
 
 
-# profile/goals
-def profile_menu(conn, member_id):
-    while True:
-        print("\n--- Profile and goals ---")
-        print("1. Update email or phone")
-        print("2. Set a new goal")
-        print("3. Mark current goal as achieved")
-        print("0. Back")
-        choice = ask("Choose: ")
-        if choice == "1":
-            email = ask("New email (blank to keep): ") or None
-            phone = ask("New phone (blank to keep): ") or None
-            if show_result(lambda: (member.update_profile(conn, member_id, email, phone), True)[1]):
-                print("  Profile updated.")
-        elif choice == "2":
-            weight = ask_number("Target weight in kg (blank to skip): ", optional=True)
-            body_fat = ask_number("Target body fat % (blank to skip): ", optional=True)
-            if show_result(lambda: member.set_goal(conn, member_id, weight, body_fat)):
-                print("  New goal set.")
-        elif choice == "3":
-            if show_result(lambda: (member.complete_goal(conn, member_id), True)[1]):
-                print("  Goal marked as achieved.")
-        elif choice == "0":
-            return
-        else:
-            print("  Not an option.")
-
-
-# health
-def health_menu(conn, member_id):
-    while True:
-        print("\n--- Health ---")
-        print("1. Log new measurements")
-        print("2. View history")
-        print("0. Back")
-        choice = ask("Choose: ")
-        if choice == "1":
-            weight = ask_number("Weight in kg (blank to skip): ", optional=True)
-            height = ask_number("Height in cm (blank to skip): ", optional=True)
-            heart = ask_number("Resting heart rate (blank to skip): ", optional=True)
-            body_fat = ask_number("Body fat % (blank to skip): ", optional=True)
-            heart = int(heart) if heart is not None else None
-            if show_result(lambda: member.log_health(conn, member_id, weight, height, heart, body_fat)):
-                print("  Saved.")
-        elif choice == "2":
-            rows = member.get_health_history(conn, member_id)
-            if not rows:
-                print("  No entries yet.")
-            for recorded, weight, height, heart, body_fat in rows:
-                print("  %s  weight %-7s height %-7s heart %-4s body fat %s"
-                      % (str(recorded)[:16], fmt(weight), fmt(height), fmt(heart), fmt(body_fat)))
-        elif choice == "0":
-            return
-        else:
-            print("  Not an option.")
-
-
-# pt sessions
-def sessions_menu(conn, member_id):
-    while True:
-        print("\n--- PT sessions ---")
-        print("1. Book a session")
-        print("2. Reschedule a session")
-        print("3. Cancel a session")
-        print("0. Back")
-        choice = ask("Choose: ")
-        if choice == "1":
-            trainer_id = ask_int("Trainer ID: ")
-            room_id = ask_int("Room ID: ")
-            name = ask_text("Session name: ")
-            date = ask_date("Date")
-            start = ask_time("Start time")
-            end = ask_time("End time")
-            price = ask_number("Price: ")
-            session_id = show_result(lambda: member.book_session(
-                conn, member_id, trainer_id, room_id, name, date, start, end, price))
-            if session_id:
-                print("  Booked session %d." % session_id)
-        elif choice == "2":
-            session_id = ask_int("Session ID: ")
-            date = ask_date("New date")
-            start = ask_time("New start time")
-            end = ask_time("New end time")
-            if show_result(lambda: (member.reschedule_session(conn, member_id, session_id, date, start, end),
-                                    True)[1]):
-                print("  Session %d rescheduled." % session_id)
-        elif choice == "3":
-            session_id = ask_int("Session ID: ")
-            if show_result(lambda: (member.cancel_session(conn, member_id, session_id), True)[1]):
-                print("  Session %d cancelled." % session_id)
-        elif choice == "0":
-            return
-        else:
-            print("  Not an option.")
-
-
-# classes
-def classes_menu(conn, member_id):
-    while True:
-        print("\n--- Group classes ---")
-        print("1. See upcoming classes")
-        print("2. Register for a class")
-        print("3. Cancel a registration")
-        print("0. Back")
-        choice = ask("Choose: ")
-        if choice == "1":
-            rows = member.list_upcoming_classes(conn)
-            if not rows:
-                print("  No upcoming classes.")
-            for class_id, name, date, start, end, price, spots in rows:
-                print("  #%-3d %-20s %s %s-%s  $%s  %d spots left" % (class_id, name, date, start, end, price, spots))
-        elif choice == "2":
-            class_id = ask_int("Class ID: ")
-            if show_result(lambda: (member.register_for_class(conn, member_id, class_id), True)[1]):
-                print("  Registered for class %d." % class_id)
-        elif choice == "3":
-            class_id = ask_int("Class ID: ")
-            if show_result(lambda: (member.cancel_class_registration(conn, member_id, class_id), True)[1]):
-                print("  Registration for class %d cancelled." % class_id)
-        elif choice == "0":
-            return
-        else:
-            print("  Not an option.")
-
-
-# entry point
-def member_home(conn, member_id):
-    while True:
-        print("\n=== Member menu (ID %d) ===" % member_id)
-        print("1. Dashboard")
-        print("2. Profile and goals")
-        print("3. Health")
-        print("4. PT sessions")
-        print("5. Group classes")
-        print("0. Log out")
-        choice = ask("Choose: ")
-        if choice == "1":
-            show_dashboard(conn, member_id)
-        elif choice == "2":
-            profile_menu(conn, member_id)
-        elif choice == "3":
-            health_menu(conn, member_id)
-        elif choice == "4":
-            sessions_menu(conn, member_id)
-        elif choice == "5":
-            classes_menu(conn, member_id)
-        elif choice == "0":
-            return
-        else:
-            print("  Not an option.")
-
-
-def run(conn):
+# pt scheduling
+def book_session(conn, member_id, trainer_id, room_id, session_name, date, start, end, price):
+    # trigger checks if the trainer is free + no double booking
+    if end <= start:
+        raise MemberError("End time must be after start time.")
     try:
-        while True:
-            print("\n=== Member ===")
-            print("1. Register as a new member")
-            print("2. Log in with member ID")
-            print("0. Exit")
-            choice = ask("Choose: ")
-            if choice == "1":
-                member_id = register(conn)
-                if member_id:
-                    member_home(conn, member_id)
-            elif choice == "2":
-                member_id = ask_int("Member ID: ")
-                name = member.member_exists(conn, member_id)
-                if name:
-                    print("  Hi %s." % name)
-                    member_home(conn, member_id)
-                else:
-                    print("  No member with that ID.")
-            elif choice == "0":
-                break
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO personal (member_id, trainer_id, room_id, session_name, start_time, "
+                        "end_time, session_date, price) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                        "RETURNING session_id;",
+                        (member_id, trainer_id, room_id, session_name, start, end, date, price))
+            session_id = cur.fetchone()[0]
+        conn.commit()
+        return session_id
+    except errors.RaiseException as e:  # from the trigger
+        conn.rollback()
+        raise MemberError(_trigger_message(e))
+    except errors.ForeignKeyViolation:
+        conn.rollback()
+        raise MemberError("No trainer or room with that ID.")
+    except errors.CheckViolation:
+        conn.rollback()
+        raise MemberError("Price cannot be negative.")
+    except errors.NumericValueOutOfRange:
+        conn.rollback()
+        raise MemberError("Price is too large (max 999.99).")
+
+
+def reschedule_session(conn, member_id, session_id, date, start, end):
+    if end <= start:
+        raise MemberError("End time must be after start time.")
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE personal SET session_date = %s, start_time = %s, end_time = %s, "
+                        "status = 'Rescheduled' WHERE session_id = %s AND member_id = %s "
+                        "AND status IN ('Scheduled', 'Rescheduled');",
+                        (date, start, end, session_id, member_id))
+            if cur.rowcount == 0:
+                raise MemberError("You have no active session with that ID.")
+        conn.commit()
+    except errors.RaiseException as e:
+        conn.rollback()
+        raise MemberError(_trigger_message(e))
+    except MemberError:
+        conn.rollback()
+        raise
+
+
+def cancel_session(conn, member_id, session_id):
+    with conn.cursor() as cur:
+        cur.execute("UPDATE personal SET status = 'Cancelled' WHERE session_id = %s AND member_id = %s "
+                    "AND status IN ('Scheduled', 'Rescheduled');", (session_id, member_id))
+        if cur.rowcount == 0:
+            conn.rollback()
+            raise MemberError("You have no active session with that ID.")
+    conn.commit()
+
+
+# class registration
+def list_upcoming_classes(conn):
+    with conn.cursor() as cur:
+        cur.execute("SELECT c.class_id, c.class_name, c.class_date, c.start_time, c.end_time, c.price, "
+                    "       c.capacity - COUNT(r.member_id) "
+                    "FROM classes c LEFT JOIN register r ON r.class_id = c.class_id AND r.status <> 'Cancelled' "
+                    "WHERE c.class_date >= CURRENT_DATE AND c.status IN ('Scheduled', 'Rescheduled') "
+                    "GROUP BY c.class_id ORDER BY c.class_date, c.start_time;")
+        return cur.fetchall()
+
+
+def register_for_class(conn, member_id, class_id):
+    # if they cancelled before we just flip it back instead of inserting again
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT status FROM register WHERE member_id = %s AND class_id = %s;",
+                        (member_id, class_id))
+            row = cur.fetchone()
+            if row is None:
+                cur.execute("INSERT INTO register (member_id, class_id) VALUES (%s, %s);", (member_id, class_id))
+            elif row[0] == "Cancelled":
+                cur.execute("UPDATE register SET status = 'Registered', registered_at = now() "
+                            "WHERE member_id = %s AND class_id = %s;", (member_id, class_id))
             else:
-                print("  Not an option.")
-    except KeyboardInterrupt:
-        print()
-    print("Goodbye.")
+                raise MemberError("You are already registered for this class.")
+        conn.commit()
+    except errors.RaiseException as e:  # from the trigger
+        conn.rollback()
+        raise MemberError(_trigger_message(e))
+    except errors.ForeignKeyViolation:
+        conn.rollback()
+        raise MemberError("No class with that ID.")
+    except MemberError:
+        conn.rollback()
+        raise
 
 
-def connect():
-    return psycopg2.connect(
-        host=os.environ.get("DB_HOST", "localhost"),
-        port=os.environ.get("DB_PORT", "5432"),
-        dbname=os.environ.get("DB_NAME", "postgres"),
-        user=os.environ.get("DB_USER", "postgres"),
-        password=os.environ.get("DB_PASSWORD", ""),
-    )
-
-
-if __name__ == "__main__":
-    connection = connect()
-    try:
-        run(connection)
-    finally:
-        connection.close()
+def cancel_class_registration(conn, member_id, class_id):
+    with conn.cursor() as cur:
+        cur.execute("UPDATE register SET status = 'Cancelled' WHERE member_id = %s AND class_id = %s "
+                    "AND status = 'Registered';", (member_id, class_id))
+        if cur.rowcount == 0:
+            conn.rollback()
+            raise MemberError("You are not registered for that class.")
+    conn.commit()
