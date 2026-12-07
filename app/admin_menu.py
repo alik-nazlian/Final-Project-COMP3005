@@ -210,7 +210,7 @@ def equipment_menu(conn):
 def run(conn):
     try:
         while True:
-            print("\n=== Admin menu ===")
+            print("\n + + Admin menu + + ")
             print("1. Billing")
             print("2. Rooms and classes")
             print("3. Equipment")
