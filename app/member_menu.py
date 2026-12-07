@@ -237,7 +237,7 @@ def classes_menu(conn, member_id):
 # entry point
 def member_home(conn, member_id):
     while True:
-        print("\n=== Member menu (ID %d) ===" % member_id)
+        print("\n + + + Member menu (ID %d) + + + " % member_id)
         print("1. Dashboard")
         print("2. Profile and goals")
         print("3. Health")
