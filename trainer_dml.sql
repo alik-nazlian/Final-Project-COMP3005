@@ -16,8 +16,6 @@ INSERT INTO Availability (trainer_id, weekday, start_time, end_time) VALUES
 (5, 'Friday', '09:00', '17:00');
 
 INSERT INTO Classes (trainer_id, room_id, class_name, start_time, end_time, class_date, capacity, price, status) VALUES
-(1, 1, 'Morning Yoga', '08:00', '09:00', '2026-12-15', 15, 20.00, 'Scheduled'),
-(1, 2, 'Cardio', '13:00', '14:00', '2026-12-06', 18, 35.00, 'Completed'),
 (2, 1, 'Lunch Pilates', '11:00', '12:00', '2026-12-14', 15, 40.00, 'Scheduled'),
 (2, 2, 'Lifting and Form', '12:00', '14:00', '2026-12-22', 10, 35.00, 'Cancelled'),
 (3, 1, 'Full Body Workout', '10:00', '11:00', '2026-12-12', 15, 20.00, 'Scheduled'),
