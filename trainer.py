@@ -6,7 +6,7 @@ class TrainerError(Exception):
 
 # get a trainers availability 
 def get_availability(conn, trainer_id):
-    cursor = conn.cursor() # an object that allows us to execute SQL statments and retrive their results
+    cursor = conn.cursor() # an object that allows us to execute SQL statments and retrieve their results
 
     try:
         query = "SELECT weekday, start_time, end_time FROM Availability WHERE trainer_id = %s"
@@ -67,7 +67,7 @@ def update_availability (conn, trainer_id, weekday, old_start_time, new_start_ti
        cursor.execute(query, (trainer_id, weekday, new_end_time, new_start_time, old_start_time))
        if cursor.fetchone() is not None:
            conn.rollback()
-           raise TrainerError("trainer availaibity already logged or overlaps with an existing slot")
+           raise TrainerError("trainer availability already logged or overlaps with an existing slot")
 
 
        # change start and end time for the trainer on a specific weekday on that old start time
@@ -133,8 +133,8 @@ def get_schedule (conn, trainer_id):
 
    try:
        # rename both attributes from Classes and Persinal so we can combine in one schedule
-       # use UNION ALL instead of JOIN because we aren't trying to matvh a class with a trainer we want to display everything
-       # only display booking that are coming up (not past) do that by combining the dat and time of class to compare with current date and time
+       # use UNION ALL instead of JOIN because we aren't trying to match a class with a trainer we want to display everything
+       # only display booking that are coming up (not past) do that by combining the date and time of class to compare with current date and time
        # sort results in ascending order - soonest upcoming bookings followed by frther away
        query = """SELECT 'Class' AS booking_type,
                           class_id AS booking_id,
