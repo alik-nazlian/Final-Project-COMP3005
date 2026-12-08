@@ -22,19 +22,19 @@ COMP 3005 final project. A command line app on PostgreSQL and Python (psycopg2) 
    export DB_PASSWORD='your password'
    ```
 
-3. Build the database: `python setup_db.py`
+3. Build the database from the `app` folder: `cd app && python setup_db.py`
    To wipe it and start over: `python setup_db.py reset`
 4. Run the app: `python main.py`
 
-`setup_db.py` runs the SQL files in the order they depend on each other. The member file is split at its "PART B" marker because Register and the member triggers need the trainer tables first.
+`setup_db.py` runs `sql/DDL.sql` then `sql/DML.sql`. Each file is already in dependency order (member part A, trainer, member part B, admin).
 
 ## Files
 
 | File | What it holds |
 | --- | --- |
-| `member_ddl.sql`, `member_dml.sql` | Members, Goals, Health, Room, Register, member triggers, dashboard view, and sample data |
-| `trainer_ddl.sql`, `trainer_dml.sql` | Trainer, Availability, Classes, Personal, and sample data |
-| `admin_ddl.sql`, `admin_dml.sql` | Admin, Checkout, Cart, Equipment, billing view, trigger and index, and sample data |
+| `sql/DDL.sql` | All tables, triggers, views and indexes (member, trainer, admin) |
+| `sql/DML.sql` | Sample data for every table |
+| `docs/ERD.pdf` | ER diagram |
 | `member.py`, `trainer.py`, `admin.py` | The operations. Each takes a database connection and raises a readable error when a rule is broken. |
 | `member_menu.py`, `trainer_menu.py`, `admin_menu.py` | The menu for each role |
 | `main.py` | Starts the app and picks the role |

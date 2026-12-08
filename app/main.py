@@ -32,7 +32,10 @@ def trainer_login(conn):
         print("  No trainer with that ID.")
         return
     print("  Hi %s." % row[0])
-    trainer_menu.trainer_menu(conn, trainer_id)
+    try:
+        trainer_menu.trainer_menu(conn, trainer_id)
+    except EOFError:  # ctrl+d leaves the menu like the other roles
+        print()
 
 
 def main():

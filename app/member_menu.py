@@ -64,12 +64,13 @@ def ask_time(prompt):
             print("  Use the format HH:MM, for example 14:30.")
 
 
-def show_result(action):
+def show_result(conn, action):
     try:
         return action()
     except MemberError as e:
         print("  Failed: %s" % e)
     except psycopg2.Error as e:
+        conn.rollback()  # otherwise the next command fails too
         print("  Database error: %s" % str(e).splitlines()[0])
     return None
 
@@ -87,7 +88,7 @@ def register(conn):
     phone = ask("Phone (optional): ") or None
     gender = ask("Gender (Male, Female or Other, optional): ").capitalize() or None
     dob = ask_date("Date of birth")
-    member_id = show_result(lambda: member.register_member(conn, first, last, email, phone, gender, dob))
+    member_id = show_result(conn, lambda: member.register_member(conn, first, last, email, phone, gender, dob))
     if member_id:
         print("  Welcome %s! Your member ID is %d." % (first, member_id))
     return member_id
@@ -95,7 +96,7 @@ def register(conn):
 
 # dashboard
 def show_dashboard(conn, member_id):
-    d = show_result(lambda: member.get_dashboard(conn, member_id))
+    d = show_result(conn, lambda: member.get_dashboard(conn, member_id))
     if not d:
         return
     print("\n--- Dashboard: %s %s ---" % (d["first_name"], d["last_name"]))
@@ -121,15 +122,15 @@ def profile_menu(conn, member_id):
         if choice == "1":
             email = ask("New email (blank to keep): ") or None
             phone = ask("New phone (blank to keep): ") or None
-            if show_result(lambda: (member.update_profile(conn, member_id, email, phone), True)[1]):
+            if show_result(conn, lambda: (member.update_profile(conn, member_id, email, phone), True)[1]):
                 print("  Profile updated.")
         elif choice == "2":
             weight = ask_number("Target weight in kg (blank to skip): ", optional=True)
             body_fat = ask_number("Target body fat % (blank to skip): ", optional=True)
-            if show_result(lambda: member.set_goal(conn, member_id, weight, body_fat)):
+            if show_result(conn, lambda: member.set_goal(conn, member_id, weight, body_fat)):
                 print("  New goal set.")
         elif choice == "3":
-            if show_result(lambda: (member.complete_goal(conn, member_id), True)[1]):
+            if show_result(conn, lambda: (member.complete_goal(conn, member_id), True)[1]):
                 print("  Goal marked as achieved.")
         elif choice == "0":
             return
@@ -151,7 +152,7 @@ def health_menu(conn, member_id):
             heart = ask_number("Resting heart rate (blank to skip): ", optional=True)
             body_fat = ask_number("Body fat % (blank to skip): ", optional=True)
             heart = int(heart) if heart is not None else None
-            if show_result(lambda: member.log_health(conn, member_id, weight, height, heart, body_fat)):
+            if show_result(conn, lambda: member.log_health(conn, member_id, weight, height, heart, body_fat)):
                 print("  Saved.")
         elif choice == "2":
             rows = member.get_health_history(conn, member_id)
@@ -183,7 +184,7 @@ def sessions_menu(conn, member_id):
             start = ask_time("Start time")
             end = ask_time("End time")
             price = ask_number("Price: ")
-            session_id = show_result(lambda: member.book_session(
+            session_id = show_result(conn, lambda: member.book_session(
                 conn, member_id, trainer_id, room_id, name, date, start, end, price))
             if session_id:
                 print("  Booked session %d." % session_id)
@@ -192,12 +193,12 @@ def sessions_menu(conn, member_id):
             date = ask_date("New date")
             start = ask_time("New start time")
             end = ask_time("New end time")
-            if show_result(lambda: (member.reschedule_session(conn, member_id, session_id, date, start, end),
+            if show_result(conn, lambda: (member.reschedule_session(conn, member_id, session_id, date, start, end),
                                     True)[1]):
                 print("  Session %d rescheduled." % session_id)
         elif choice == "3":
             session_id = ask_int("Session ID: ")
-            if show_result(lambda: (member.cancel_session(conn, member_id, session_id), True)[1]):
+            if show_result(conn, lambda: (member.cancel_session(conn, member_id, session_id), True)[1]):
                 print("  Session %d cancelled." % session_id)
         elif choice == "0":
             return
@@ -222,11 +223,11 @@ def classes_menu(conn, member_id):
                 print("  #%-3d %-20s %s %s-%s  $%s  %d spots left" % (class_id, name, date, start, end, price, spots))
         elif choice == "2":
             class_id = ask_int("Class ID: ")
-            if show_result(lambda: (member.register_for_class(conn, member_id, class_id), True)[1]):
+            if show_result(conn, lambda: (member.register_for_class(conn, member_id, class_id), True)[1]):
                 print("  Registered for class %d." % class_id)
         elif choice == "3":
             class_id = ask_int("Class ID: ")
-            if show_result(lambda: (member.cancel_class_registration(conn, member_id, class_id), True)[1]):
+            if show_result(conn, lambda: (member.cancel_class_registration(conn, member_id, class_id), True)[1]):
                 print("  Registration for class %d cancelled." % class_id)
         elif choice == "0":
             return

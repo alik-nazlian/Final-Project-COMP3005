@@ -72,7 +72,7 @@ INSERT INTO Personal (member_id, trainer_id, room_id, session_name, start_time, 
 (5, 2, 3, 'Glute Workout', '16:00', '17:00', '2026-11-30', 50.00, 'Completed');
 
 -- PART B
--- class 4 (Nov 26) already happened, the rest are upcoming
+-- class 6 (Nov 26) already happened, the rest are upcoming
 
 INSERT INTO Register (member_id, class_id, status) VALUES
 (1, 6, 'Attended'),

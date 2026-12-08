@@ -59,7 +59,7 @@ def trainer_menu (conn, trainer_id):
               print("New availability added: ", trainer_id, add_weekday, add_start_time, add_end_time)
         
           elif choice == '3':
-              weekday = input("Enter the weekdayx of existing availability: ").strip().capitalize()
+              weekday = input("Enter the weekday of existing availability: ").strip().capitalize()
               old_start_time = input("Enter original start time (HH:MM): ")
               new_start_time = input("Enter new start time (HH:MM): ")
               new_end_time = input("Enter new end time (HH:MM): ")

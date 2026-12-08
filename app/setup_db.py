@@ -1,4 +1,4 @@
-# builds the whole database from the sql files, in the order they need
+# builds the whole database from sql/DDL.sql then sql/DML.sql
 #   python setup_db.py         creates everything
 #   python setup_db.py reset   wipes the tables first, then creates everything
 # connection comes from DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASSWORD
@@ -9,27 +9,15 @@ import psycopg2
 
 
 def read(name):
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), encoding="utf-8") as f:
+    # sql files live in ../sql next to this app folder
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sql", name), encoding="utf-8") as f:
         return f.read()
 
 
-def split_at(text, marker):
-    i = text.index(marker)
-    return text[:i], text[i:]
-
-
 def main():
-    member_a, member_b = split_at(read("member_ddl.sql"), "-- PART B")
-    member_dml_a, member_dml_b = split_at(read("member_dml.sql"), "-- PART B")
     steps = [
-        ("members, rooms, goals, health", member_a),
-        ("trainer, availability, classes, personal", read("trainer_ddl.sql")),
-        ("register, member triggers, dashboard view", member_b),
-        ("admin, checkout, cart, equipment, bill view", read("admin_ddl.sql")),
-        ("member sample data", member_dml_a),
-        ("trainer sample data", read("trainer_dml.sql")),
-        ("register sample data", member_dml_b),
-        ("admin sample data", read("admin_dml.sql")),
+        ("tables, triggers, views, indexes", read("DDL.sql")),
+        ("sample data", read("DML.sql")),
     ]
     conn = psycopg2.connect(
         host=os.environ.get("DB_HOST", "localhost"),
