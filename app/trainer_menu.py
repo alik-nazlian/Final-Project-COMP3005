@@ -14,7 +14,7 @@ from trainer import (
 
 def trainer_menu (conn, trainer_id):
   while True:
-      print("\n         TRAINER MENU         ")
+      print("\n + + + + + TRAINER MENU + + + + + ")
       print("1. View Availability")
       print("2. Add Availability")
       print("3. Update Availability")
