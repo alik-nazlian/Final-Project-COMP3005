@@ -14,7 +14,7 @@ from trainer import (
 
 def trainer_menu (conn, trainer_id):
   while True:
-      print("\n + + + + TRAINER MENU + + + + ")
+      print("\n         TRAINER MENU         ")
       print("1. View Availability")
       print("2. Add Availability")
       print("3. Update Availability")
@@ -27,6 +27,7 @@ def trainer_menu (conn, trainer_id):
 
 
       choice = input("Enter your choice: ").strip()
+      print("\n")
 
 
 
@@ -44,7 +45,7 @@ def trainer_menu (conn, trainer_id):
               else:
                   print("Trainer's Availability: ")
                   for weekday, start_time, end_time in result:
-                      print(f"{weekday}: {start_time} - {end_time}")
+                      print(f"{weekday}: {start_time.strftime('%H:%M')} - {end_time.strftime('%H:%M')}")
 
 
 
@@ -56,7 +57,7 @@ def trainer_menu (conn, trainer_id):
               add_availability(conn, trainer_id, add_weekday, add_start_time, add_end_time)
 
 
-              print("New availability added: ", trainer_id, add_weekday, add_start_time, add_end_time)
+              print(f"New availability added: ID #{trainer_id}, {add_weekday}: {add_start_time} - {add_end_time}")
         
           elif choice == '3':
               weekday = input("Enter the weekday of existing availability: ").strip().capitalize()
@@ -66,7 +67,7 @@ def trainer_menu (conn, trainer_id):
               update_availability (conn, trainer_id, weekday, old_start_time, new_start_time, new_end_time)
 
 
-              print("Updated availability to: ", weekday, new_start_time, new_end_time)
+              print(f"Updated availability to: {weekday}: {new_start_time} - {new_end_time}")
 
 
 
@@ -77,7 +78,7 @@ def trainer_menu (conn, trainer_id):
               delete_availability (conn, trainer_id, deleted_weekday, deleted_start_time)
 
 
-              print("Deleted availability: ", trainer_id, deleted_weekday, deleted_start_time)
+              print(f"Deleted availability: ID #{trainer_id}, {deleted_weekday}: {deleted_start_time}")
 
 
           elif choice == '5':
@@ -91,7 +92,7 @@ def trainer_menu (conn, trainer_id):
                   for booking_type, booking_id, booking_name, member_id, booking_date, start_time, end_time, room_id, status in result:
                    print(f"{booking_type} #{booking_id}: {booking_name}")
                    print(f"Date: {booking_date}")
-                   print(f"Time: {start_time} - {end_time}")
+                   print(f"Time: {start_time.strftime('%H:%M')} - {end_time.strftime('%H:%M')}")
                    print(f"Room: {room_id}")
                      
                    if member_id is not None:
@@ -118,7 +119,7 @@ def trainer_menu (conn, trainer_id):
                    print(f"Height: {height}")
                    print(f"Heart rate: {heart_rate}")
                    print(f"Body fat: {body_fat}")
-                   print(f"recorded at: {recorded_at}")
+                   print(f"recorded at: {recorded_at.strftime('%Y-%m-%d %H:%M') if recorded_at is not None else 'N/A'}")
                   
                    print("\nCurrent Goals")
                    print(f"Target weight: {target_weight}")
