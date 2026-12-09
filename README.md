@@ -2,6 +2,10 @@
 
 COMP 3005 final project. A command line app on PostgreSQL and Python (psycopg2) with three roles: members, trainers and admins.
 
+## DEMO VIDEO
+https://drive.google.com/file/d/163s38txvaXxeq3f_KefJnTnfgkgBBrBK/view?usp=sharing
+
+
 ## Team
 
 - Members: Nabil Hersi
